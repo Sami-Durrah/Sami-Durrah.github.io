@@ -174,6 +174,30 @@
     .metric .val { font-size: 22px; }
   }
   @media (max-width: 420px) { .top nav a:not(.nav-cta) { display: none; } }
+
+  /* ===== hero without the results panel + live background ===== */
+  html, body { overflow-x: hidden; overflow-x: clip; }
+  .hero { grid-template-columns: 1fr; position: relative; padding: 120px 0 100px; min-height: 68vh; align-content: center; }
+  .hero > .reveal { position: relative; z-index: 1; max-width: 780px; }
+  #net { position: absolute; top: 0; bottom: 0; left: 50%; width: 100vw; height: 100%; transform: translateX(-50%); z-index: 0; pointer-events: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent); mask-image: linear-gradient(to bottom, #000 72%, transparent); }
+  @media (max-width: 700px) { .hero { padding: 72px 0 60px; min-height: 0; } }
+
+  /* ===== shimmer while images load ===== */
+  @keyframes shimmer { to { background-position: -200% 0; } }
+  img.sk:not(.ok) { background: linear-gradient(100deg, var(--surface-2) 35%, color-mix(in srgb, var(--accent) 16%, var(--surface-2)) 50%, var(--surface-2) 65%) !important;
+    background-size: 200% 100% !important; animation: shimmer 1.4s linear infinite; }
+  .gallery img.sk:not(.ok) { min-height: 180px; }
+
+  /* ===== smoother transitions ===== */
+  .reveal { transition: opacity .7s cubic-bezier(.2,.8,.2,1), transform .7s cubic-bezier(.2,.8,.2,1); }
+  .card { transition: transform .35s cubic-bezier(.2,.8,.2,1), border-color .35s, box-shadow .35s; }
+  .card:hover { box-shadow: 0 24px 50px -30px var(--accent-line); }
+  dialog[open] { animation: dlg .3s cubic-bezier(.2,.8,.2,1); }
+  dialog[open]::backdrop { animation: fade .3s ease; }
+  @keyframes dlg { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+  @keyframes fade { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { img.sk:not(.ok), dialog[open], dialog[open]::backdrop { animation: none; } }
 </style>
 </head>
 <body>
@@ -199,6 +223,7 @@
 
   <main class="wrap">
     <section class="hero">
+      <canvas id="net" aria-hidden="true"></canvas>
       <div class="reveal">
         <span class="eyebrow"><i></i> مهندس ذكاء اصطناعي · متاح لفرص العمل</span>
         <p class="who"><b>سامي درة العمري</b> <small>Sami Durrah AlOmari</small></p>
@@ -211,13 +236,6 @@
         <div class="stack"><span>أعمل بـ</span><span class="chip">Python</span><span class="chip">PyTorch</span><span class="chip">TensorFlow</span><span class="chip">Transformers</span><span class="chip">MONAI</span><span class="chip">OpenCV</span><span class="chip">scikit-learn</span></div>
       </div>
 
-      <div class="panel reveal" aria-label="نتائج مختارة من المشاريع">
-        <div class="panel-head"><i></i><i></i><i></i><span>results.json</span></div>
-        <div class="metric"><span class="name">Brain tumor segmentation</span><span class="val">0.871<small>Dice</small></span><span class="sub">SwinUNETR · BraTS 2023</span><span class="bar"><b style="width:87.1%"></b></span></div>
-        <div class="metric"><span class="name">Fight detection (CCTV)</span><span class="val">84%<small>acc</small></span><span class="sub">MobileNetV2 + BiLSTM · RWF-2000</span><span class="bar"><b style="width:84%"></b></span></div>
-        <div class="metric"><span class="name">Waste classification</span><span class="val">0.97<small>AUC</small></span><span class="sub">CNN · 24,705 images</span><span class="bar"><b style="width:97%"></b></span></div>
-        <div class="metric"><span class="name">Salary prediction</span><span class="val">0.939<small>R²</small></span><span class="sub">Regression · scikit-learn</span><span class="bar"><b style="width:93.9%"></b></span></div>
-      </div>
     </section>
 
     <section id="projects">
@@ -379,7 +397,7 @@ const shot = (p, i = 0) => `${p.dir}/${p.shots[i]}`;
 function card(p, i) {
   const num = String(i + 1).padStart(2, "0");
   const shotBtn = `<button class="shot${p.contain ? " contain" : ""}" type="button" data-id="${p.id}" aria-label="تفاصيل ${esc(p.title)}">
-      <img src="${esc(shot(p))}" alt="${esc(p.title)}" loading="lazy"><span class="num">${num}</span>
+      <img class="sk" src="${esc(shot(p))}" alt="${esc(p.title)}" loading="lazy"><span class="num">${num}</span>
     </button>`;
   const content = `<div class="body">
       <div class="meta"><span class="cat">${CATS[p.cat]}</span>${p.badge ? `<span class="badge">${esc(p.badge)}</span>` : ""}</div>
@@ -411,6 +429,58 @@ render();
   els.forEach((el) => io.observe(el));
 })();
 
+// images: shimmer until each one has loaded
+function markImgs(root) {
+  root.querySelectorAll("img.sk:not(.ok)").forEach((img) => {
+    const done = () => img.classList.add("ok");
+    if (img.complete && img.naturalWidth) done(); else { img.addEventListener("load", done, { once: true }); img.addEventListener("error", done, { once: true }); }
+  });
+}
+markImgs(document);
+document.querySelectorAll(".card.reveal").forEach((c, i) => (c.style.transitionDelay = `${(i % 3) * 90}ms`));
+
+// live background: a small neural-network of points that drift and connect (also to the mouse)
+(() => {
+  const cv = document.getElementById("net"); if (!cv || !cv.getContext) return;
+  const ctx = cv.getContext("2d"), reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let w = 0, h = 0, pts = [], raf = 0, visible = true, rgb = "45,212,191";
+  const mouse = { x: -9999, y: -9999 };
+  const readColor = () => {
+    const m = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim().match(/^#([0-9a-f]{6})$/i);
+    if (m) { const n = parseInt(m[1], 16); rgb = `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`; }
+  };
+  const resize = () => {
+    const r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    w = r.width; h = r.height; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const n = Math.round(Math.min(110, Math.max(34, (w * h) / 13000)));
+    pts = Array.from({ length: n }, () => ({ x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - 0.5) * 0.35, vy: (Math.random() - 0.5) * 0.35, r: Math.random() * 1.6 + 0.8 }));
+  };
+  const draw = () => {
+    ctx.clearRect(0, 0, w, h);
+    const L = 130, M = 170;
+    if (!reduce) for (const p of pts) { p.x += p.vx; p.y += p.vy; if (p.x < 0 || p.x > w) p.vx *= -1; if (p.y < 0 || p.y > h) p.vy *= -1; }
+    ctx.lineWidth = 1;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      for (let j = i + 1; j < pts.length; j++) {
+        const b = pts[j], d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d < L) { ctx.strokeStyle = `rgba(${rgb},${(1 - d / L) * 0.22})`; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+      }
+      const md = Math.hypot(a.x - mouse.x, a.y - mouse.y);
+      if (md < M) { ctx.strokeStyle = `rgba(${rgb},${(1 - md / M) * 0.5})`; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(mouse.x, mouse.y); ctx.stroke(); }
+      ctx.fillStyle = `rgba(${rgb},0.75)`; ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2); ctx.fill();
+    }
+  };
+  const loop = () => { draw(); raf = visible && !document.hidden ? requestAnimationFrame(loop) : 0; };
+  const start = () => { if (!raf && !reduce && visible && !document.hidden) raf = requestAnimationFrame(loop); };
+  readColor(); resize(); draw(); start();
+  addEventListener("resize", () => { resize(); draw(); });
+  addEventListener("mousemove", (e) => { const r = cv.getBoundingClientRect(); mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top; });
+  document.addEventListener("visibilitychange", start);
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; start(); }).observe(cv);
+  new MutationObserver(() => { readColor(); draw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+})();
+
 // modal
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-id]"); if (!t || t.closest("dialog")) return;
@@ -419,7 +489,7 @@ document.addEventListener("click", (e) => {
 function open(p) {
   $("#mTitle").innerHTML = `${bx(p.title)}<small>${esc(p.en)}</small>`;
   $("#mBody").innerHTML = `
-    <div class="gallery">${p.shots.map((s, i) => `<img src="${esc(shot(p, i))}" alt="" loading="lazy" style="${p.contain ? "object-fit:contain;padding:14px" : ""}${p.phone ? ";max-width:320px" : ""}">`).join("")}</div>
+    <div class="gallery">${p.shots.map((s, i) => `<img class="sk" src="${esc(shot(p, i))}" alt="" loading="lazy" style="${p.contain ? "object-fit:contain;padding:14px" : ""}${p.phone ? ";max-width:320px" : ""}">`).join("")}</div>
     <div><h4>عن المشروع</h4><p style="margin:0;color:var(--muted)">${bx(p.short)}</p></div>
     ${p.role ? `<div><h4>دوري</h4><p style="margin:0;color:var(--muted)">${bx(p.role.replace(/^دوري: /, ""))}</p></div>` : ""}
     ${p.demo ? `<div><h4>فيديو تجربة</h4><video src="${esc(p.demo)}" controls muted playsinline style="width:100%;max-width:640px;border-radius:14px;border:1px solid var(--line)"></video></div>` : ""}
@@ -429,6 +499,7 @@ function open(p) {
       ${p.repo ? `<a class="btn primary" href="${esc(p.repo)}" target="_blank" rel="noopener"><svg class="ico" aria-hidden="true"><use href="#i-gh"/></svg> الكود على GitHub</a>` : ""}
       ${p.live ? `<a class="btn primary" href="${esc(p.live)}" target="_blank" rel="noopener">افتح المشروع</a>` : ""}
     </div>`;
+  markImgs($("#mBody"));
   const dlg = $("#modal");
   dlg.showModal(); dlg.scrollTop = 0;
 }
