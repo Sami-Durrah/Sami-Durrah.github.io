@@ -361,6 +361,19 @@ const PROJECTS = [
 
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// mixed Arabic/English text: isolate each Latin/number chunk so its direction can't flip
+const RUN = /[A-Za-z0-9][A-Za-z0-9 .,:+\-\/%=²×_'’()]*[A-Za-z0-9%²)]|[A-Za-z0-9]/g;
+const bx = (v) => {
+  const s = String(v ?? ""); let out = "", last = 0;
+  s.replace(RUN, (m, i) => {
+    let run = m, tail = "";
+    while (run.endsWith(")") && (run.match(/\)/g) || []).length > (run.match(/\(/g) || []).length) { run = run.slice(0, -1); tail = ")" + tail; }
+    run = run.replace(/ +$/, (sp) => { tail = sp + tail; return ""; });
+    out += esc(s.slice(last, i)) + `<bdi dir="ltr">${esc(run).replace(/(\w)-(\w)/g, "$1\u2011$2")}</bdi>` + esc(tail);
+    last = i + m.length; return m;
+  });
+  return out + esc(s.slice(last));
+};
 const shot = (p, i = 0) => `${p.dir}/${p.shots[i]}`;
 
 function card(p, i) {
@@ -370,8 +383,8 @@ function card(p, i) {
     </button>`;
   const content = `<div class="body">
       <div class="meta"><span class="cat">${CATS[p.cat]}</span>${p.badge ? `<span class="badge">${esc(p.badge)}</span>` : ""}</div>
-      <h3>${esc(p.title)}<small>${esc(p.en)}</small></h3>
-      <p>${esc(p.short)}</p>
+      <h3>${bx(p.title)}<small>${esc(p.en)}</small></h3>
+      <p>${bx(p.short)}</p>
       <div class="tags">${p.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</div>
     </div>
     <div class="actions">
@@ -404,13 +417,13 @@ document.addEventListener("click", (e) => {
   open(PROJECTS.find((p) => p.id === t.dataset.id));
 });
 function open(p) {
-  $("#mTitle").innerHTML = `${esc(p.title)}<small>${esc(p.en)}</small>`;
+  $("#mTitle").innerHTML = `${bx(p.title)}<small>${esc(p.en)}</small>`;
   $("#mBody").innerHTML = `
     <div class="gallery">${p.shots.map((s, i) => `<img src="${esc(shot(p, i))}" alt="" loading="lazy" style="${p.contain ? "object-fit:contain;padding:14px" : ""}${p.phone ? ";max-width:320px" : ""}">`).join("")}</div>
-    <div><h4>عن المشروع</h4><p style="margin:0;color:var(--muted)">${esc(p.short)}</p></div>
-    ${p.role ? `<div><h4>دوري</h4><p style="margin:0;color:var(--muted)">${esc(p.role.replace(/^دوري: /, ""))}</p></div>` : ""}
+    <div><h4>عن المشروع</h4><p style="margin:0;color:var(--muted)">${bx(p.short)}</p></div>
+    ${p.role ? `<div><h4>دوري</h4><p style="margin:0;color:var(--muted)">${bx(p.role.replace(/^دوري: /, ""))}</p></div>` : ""}
     ${p.demo ? `<div><h4>فيديو تجربة</h4><video src="${esc(p.demo)}" controls muted playsinline style="width:100%;max-width:640px;border-radius:14px;border:1px solid var(--line)"></video></div>` : ""}
-    <div><h4>أبرز النقاط</h4><ul>${p.points.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>
+    <div><h4>أبرز النقاط</h4><ul>${p.points.map((x) => `<li>${bx(x)}</li>`).join("")}</ul></div>
     <div><h4>التقنيات</h4><div class="tags">${p.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</div></div>
     <div class="m-links">
       ${p.repo ? `<a class="btn primary" href="${esc(p.repo)}" target="_blank" rel="noopener"><svg class="ico" aria-hidden="true"><use href="#i-gh"/></svg> الكود على GitHub</a>` : ""}
